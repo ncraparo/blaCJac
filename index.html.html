@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Blackjack</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #260a0c; }
+  body { position: fixed; inset: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  canvas { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function () {
+'use strict';
+
+/* ------------------------------------------------------------------ *
+ *  16-Bit Color Palette
+ * ------------------------------------------------------------------ */
+const P = {
+  // casino carpet (rich crimson + gold geometric lattice)
+  c1: '#9c1c26', c2: '#b82830', c3: '#7a131c', c4: '#540d14', c5: '#c8343a',
+  g1: '#f2c250', g2: '#c8902c', g3: '#fff0b2', g4: '#926318',
+  // ceiling & walls (warm mahogany, cream pillars, gold trim)
+  ceil1: '#6a3820', ceil2: '#562a16', ceil3: '#421e10', ceil4: '#7e462a', ceil5: '#8f5534',
+  wall1: '#a64d2c', wall2: '#8e3c24', wall3: '#742e1c', wall4: '#c06038',
+  pn1: '#c67348', pn2: '#a05330', pn3: '#74351e', pn4: '#df9468', pn5: '#5a2614',
+  trim1: '#f4ca5c', trim2: '#c9962e', trim3: '#8c6216', trim4: '#ffeba6',
+  cream1: '#f8e6ba', cream2: '#e2c58a', cream3: '#c8a66c', cream4: '#fff3d4',
+  wood1: '#7a3e22', wood2: '#582814', wood3: '#3c180a',
+  // warm chandelier & sconce glow
+  glow1: '#fff6c8', glow2: '#ffdc74', glow3: '#f2b23c', glow4: '#c8801c', br1: '#f8dc8c', br2: '#a8741a', br3: '#724c0e',
+  // blackjack tables (rich emerald felt + mahogany rail)
+  rail1: '#cf8e4e', rail2: '#a86530', rail3: '#7f4520', rail4: '#562a10', rail5: '#381908', rail0: '#e8ae70',
+  felt1: '#3fa850', felt2: '#2e8e40', felt3: '#227232', felt4: '#185626', felt5: '#0f3c1a', felt0: '#52be62',
+  line: '#f2f7dc', line2: '#c8dfb0', feltGold: '#f0cc64',
+  // chips
+  chipR: '#e43830', chipR2: '#961a18', chipR0: '#ff6c64',
+  chipB: '#306ed8', chipB2: '#1b3e8c', chipB0: '#6ea0ff',
+  chipG: '#24ac5c', chipG2: '#126434', chipG0: '#5cd88c',
+  chipK: '#32323e', chipK2: '#14141c', chipK0: '#5a5a6c',
+  chipW: '#fff8e4',
+  // stools
+  stool1: '#562c1c', stool2: '#30160c', stool3: '#8e5030', stool4: '#a86842',
+  chrome1: '#e6e8f0', chrome2: '#989cac', chrome3: '#5a5e6c',
+  // dealer & patrons
+  skin1: '#f8cca6', skin2: '#e2a67f', skin3: '#c2825a', skinO: '#361c12',
+  shirt1: '#fcfcf8', shirt2: '#d8dae4', shirt3: '#b2b6c6',
+  vest1: '#22222c', vest2: '#3a3a4a', vest3: '#14141c',
+  // cards
+  card: '#fffef6', cardS: '#d8d2c2', cardO: '#3e3636', cardBk: '#b6242e', cardBk2: '#7a121a', cardBk3: '#f4dab2',
+  black: '#181216', red: '#d4242c',
+  // bobblehead exact reference palette
+  outW: '#ffffff', outK: '#100c10',
+  hair0: '#fae8aa', hair1: '#f0d37c', hair2: '#d9b054', hair3: '#b88b3a', hair4: '#8a6128', hair5: '#68451a',
+  brow1: '#c69a58', brow2: '#a4793c', brow3: '#7a5526',
+  sk0: '#fce0cd', sk1: '#f7cab0', sk2: '#efb597', sk3: '#e39e7f', sk4: '#cf8166', sk5: '#b2654e', sk6: '#8e4838',
+  eyeW: '#faf8f4', eyeSh: '#d8cfc8', iris1: '#4a2818', iris2: '#24120a', lash: '#1c0f0a',
+  lip1: '#e4967c', lip2: '#c4725c', mouthDk: '#682c20',
+  glK: '#100e14', glH: '#3a3846', glGlint1: '#ffffff', glGlint2: '#cfd5df',
+  sp0: '#eef0f6', sp1: '#c6cad6', sp2: '#8c90a0', sp3: '#545866', sp4: '#282a34',
+  tee0: '#ffffff', tee1: '#e8eaf2', tee2: '#c8ccd8', tee3: '#a6aab8',
+  ch0: '#f4de98', ch1: '#d4b86a', ch2: '#9a7f3c', ch3: '#5a4822',
+  kh0: '#e2cba4', kh1: '#c8ae82', kh2: '#ab9064', kh3: '#846b46', kh4: '#5e4b2e',
+  sh0: '#a86a3e', sh1: '#804a24', sh2: '#583016', sh3: '#361c0c',
+};
+
+/* ------------------------------------------------------------------ *
+ *  Pixel Buffer & Fast 16-bit Drawing Primitives
+ * ------------------------------------------------------------------ */
+const cv = document.getElementById('c');
+const octx = cv.getContext('2d', { alpha: false });
+let W = 480, H = 270, CX = 240, S = 1;
+const buf = document.createElement('canvas');
+let bctx = null, img = null, data = null;
+
+function setBuf(w, h) {
+  W = w; H = h; CX = w >> 1;
+  buf.width = w; buf.height = h;
+  bctx = buf.getContext('2d', { willReadFrequently: true });
+  bctx.imageSmoothingEnabled = false;
+  img = bctx.createImageData(w, h);
+  data = img.data;
+}
+
+const RGB = Object.create(null);
+function rgb(hex) {
+  let c = RGB[hex];
+  if (!c) {
+    const v = parseInt(hex.slice(1), 16);
+    c = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    RGB[hex] = c;
+  }
+  return c;
+}
+
+function px(x, y, col, a) {
+  x |= 0; y |= 0;
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const c = rgb(col), i = (y * W + x) << 2;
+  if (a === undefined || a >= 1) {
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  } else if (a > 0) {
+    const ia = 1 - a;
+    data[i] = (data[i] * ia + c[0] * a) | 0;
+    data[i + 1] = (data[i + 1] * ia + c[1] * a) | 0;
+    data[i + 2] = (data[i + 2] * ia + c[2] * a) | 0;
+    data[i + 3] = 255;
+  }
+}
+
+function hline(x0, x1, y, col, a) {
+  y |= 0; if (y < 0 || y >= H) return;
+  if (x0 > x1) { const t = x0; x0 = x1; x1 = t; }
+  x0 = Math.max(0, x0 | 0); x1 = Math.min(W - 1, x1 | 0);
+  if (x0 > x1) return;
+  const c = rgb(col);
+  let i = (y * W + x0) << 2;
+  if (a === undefined || a >= 1) {
+    for (let x = x0; x <= x1; x++, i += 4) { data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255; }
+  } else if (a > 0) {
+    const ia = 1 - a;
+    for (let x = x0; x <= x1; x++, i += 4) {
+      data[i] = (data[i] * ia + c[0] * a) | 0;
+      data[i + 1] = (data[i + 1] * ia + c[1] * a) | 0;
+      data[i + 2] = (data[i + 2] * ia + c[2] * a) | 0;
+      data[i + 3] = 255;
+    }
+  }
+}
+
+function vline(x, y0, y1, col, a) {
+  x |= 0; if (x < 0 || x >= W) return;
+  if (y0 > y1) { const t = y0; y0 = y1; y1 = t; }
+  y0 = Math.max(0, y0 | 0); y1 = Math.min(H - 1, y1 | 0);
+  for (let y = y0; y <= y1; y++) px(x, y, col, a);
+}
+
+function rect(x, y, w, h, col, a) {
+  x |= 0; y |= 0; w |= 0; h |= 0;
+  if (w <= 0 || h <= 0) return;
+  const y1 = Math.min(H, y + h);
+  for (let yy = Math.max(0, y); yy < y1; yy++) hline(x, x + w - 1, yy, col, a);
+}
+
+function line(x0, y0, x1, y1, col, a) {
+  x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
+  let dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
+  let sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+  for (;;) {
+    px(x0, y0, col, a);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = err << 1;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+
+function ellipseRows(cx, cy, rx, ry, cb) {
+  if (rx <= 0 || ry <= 0) return;
+  const rx2 = rx * rx, ry2 = ry * ry;
+  for (let dy = -ry; dy <= ry; dy++) {
+    const yy = (cy + dy) | 0;
+    if (yy < 0 || yy >= H) continue;
+    const t = 1 - (dy * dy) / ry2;
+    if (t < 0) continue;
+    const dx = Math.floor(Math.sqrt(t * rx2));
+    cb(yy, (cx - dx) | 0, (cx + dx) | 0, dy);
+  }
+}
+
+function fillEllipse(cx, cy, rx, ry, col, a) {
+  ellipseRows(cx, cy, rx, ry, (yy, x0, x1) => hline(x0, x1, yy, col, a));
+}
+
+function lightPool(cx, cy, rx, ry, maxA) {
+  const rx2 = rx * rx, ry2 = ry * ry;
+  const y0 = Math.max(0, (cy - ry) | 0), y1 = Math.min(H - 1, (cy + ry) | 0);
+  const x0 = Math.max(0, (cx - rx) | 0), x1 = Math.min(W - 1, (cx + rx) | 0);
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - cy, ny2 = (dy * dy) / ry2;
+    if (ny2 >= 1) continue;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx, d2 = (dx * dx) / rx2 + ny2;
+      if (d2 >= 1) continue;
+      const a = (1 - d2) * (1 - d2) * maxA;
+      const i = (y * W + x) << 2;
+      data[i] = Math.min(255, (data[i] + 255 * a) | 0);
+      data[i + 1] = Math.min(255, (data[i + 1] + 225 * a) | 0);
+      data[i + 2] = Math.min(255, (data[i + 2] + 130 * a) | 0);
+    }
+  }
+}
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+/* ------------------------------------------------------------------ *
+ *  Offscreen Pixel-Art Sprite Builder (for exact 16-bit Bobblehead)
+ * ------------------------------------------------------------------ */
+function makeGrid(w, h) {
+  const g = new Uint32Array(w * h); // 0 = transparent, else 0xFFRRGGBB
+  const hexToU32 = (hex) => {
+    const c = rgb(hex);
+    return (0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]) >>> 0;
+  };
+  const set = (x, y, hex) => {
+    x |= 0; y |= 0;
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    g[y * w + x] = hex ? hexToU32(hex) : 0;
+  };
+  const get = (x, y) => (x < 0 || x >= w || y < 0 || y >= h) ? 0 : g[y * w + x];
+  const fillPoly = (pts, hex) => {
+    const col = hexToU32(hex);
+    let minY = h, maxY = 0;
+    for (const p of pts) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; }
+    minY = Math.max(0, Math.floor(minY)); maxY = Math.min(h - 1, Math.ceil(maxY));
+    const n = pts.length;
+    for (let y = minY; y <= maxY; y++) {
+      const py = y + 0.5, xs = [];
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const y0 = pts[j][1], y1 = pts[i][1];
+        if ((y0 <= py && y1 > py) || (y1 <= py && y0 > py)) {
+          xs.push(pts[j][0] + (py - y0) * (pts[i][0] - pts[j][0]) / (y1 - y0));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const x0 = Math.max(0, Math.ceil(xs[k] - 0.5));
+        const x1 = Math.min(w - 1, Math.floor(xs[k + 1] - 0.5));
+        for (let x = x0; x <= x1; x++) g[y * w + x] = col;
+      }
+    }
+  };
+  const fillEll = (cx, cy, rx, ry, hex, cond) => {
+    const col = hexToU32(hex);
+    const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(w - 1, Math.ceil(cx + rx));
+    const y0 = Math.max(0, Math.floor(cy - ry)), y1 = Math.min(h - 1, Math.ceil(cy + ry));
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) / ry;
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x - cx) / rx;
+        if (dx * dx + dy * dy <= 1.0 && (!cond || cond(x, y))) g[y * w + x] = col;
+      }
+    }
+  };
+  const strokeQuad = (x0, y0, cx, cy, x1, y1, r, hex, steps = 40) => {
+    const col = hexToU32(hex);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, it = 1 - t;
+      const px0 = it * it * x0 + 2 * it * t * cx + t * t * x1;
+      const py0 = it * it * y0 + 2 * it * t * cy + t * t * y1;
+      if (r <= 0.6) {
+        const xi = Math.round(px0), yi = Math.round(py0);
+        if (xi >= 0 && xi < w && yi >= 0 && yi < h) g[yi * w + xi] = col;
+      } else {
+        const rr = r * r;
+        const bx0 = Math.max(0, Math.floor(px0 - r)), bx1 = Math.min(w - 1, Math.ceil(px0 + r));
+        const by0 = Math.max(0, Math.floor(py0 - r)), by1 = Math.min(h - 1, Math.ceil(py0 + r));
+        for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+          const dx = x - px0, dy = y - py0;
+          if (dx * dx + dy * dy <= rr) g[y * w + x] = col;
+        }
+      }
+    }
+  };
+  const strokeSeg = (x0, y0, x1, y1, r, hex) => strokeQuad(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, x1, y1, r, hex, Math.max(12, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2)));
+  const addStickerOutline = (innerHex, outerHex, outerR) => {
+    const orig = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) if (g[i] !== 0) orig[i] = 1;
+    // Pass 1: 1px crisp black inner outline (8-connected for clean diagonal corners)
+    const inner = new Uint8Array(w * h);
+    const inCol = hexToU32(innerHex);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (orig[idx]) continue;
+      if (orig[idx - 1] || orig[idx + 1] || orig[idx - w] || orig[idx + w] ||
+          orig[idx - w - 1] || orig[idx - w + 1] || orig[idx + w - 1] || orig[idx + w + 1]) {
+        inner[idx] = 1;
+        g[idx] = inCol;
+      }
+    }
+    // Pass 2: crisp white outer sticker outline
+    const outCol = hexToU32(outerHex);
+    const rr = outerR * outerR;
+    const rad = Math.ceil(outerR);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (orig[idx] || inner[idx]) continue;
+      let hit = false;
+      for (let dy = -rad; dy <= rad && !hit; dy++) {
+        const ny = y + dy; if (ny < 0 || ny >= h) continue;
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (dx * dx + dy * dy > rr) continue;
+          const nx = x + dx; if (nx < 0 || nx >= w) continue;
+          if (inner[ny * w + nx]) { hit = true; break; }
+        }
+      }
+      if (hit) g[idx] = outCol;
+    }
+  };
+  return { w, h, g, set, get, hexToU32, fillPoly, fillEll, strokeQuad, strokeSeg, addStickerOutline };
+}
+
+/* ------------------------------------------------------------------ *
+ *  HERO HEAD (100x112 16-bit Pixel-Art Sprite, 3/4 Pose)
+ *  Crafted directly to match every feature of the reference bobblehead:
+ *  - 3/4 pose turned toward viewer's right
+ *  - Thick wavy golden-blonde hair wrapping down to left ear + sideburn
+ *  - Prominent left ear behind glasses temple arm
+ *  - Thick black rectangular wayfarer glasses w/ specular lens glints
+ *  - Expressive brown eyes w/ catchlights + subtle blink frame
+ *  - 3/4 nose, friendly half-smirk, dithered warm peach skin
+ *  - 1px black inner outline + 2px bright white sticker outline
+ * ------------------------------------------------------------------ */
+const HW = 100, HH = 114, PIVX = 54, PIVY = 101;
+let HEAD_BASE = null, HEAD_BLINK = null;
+
+function buildHeadSprite(blink) {
+  const G = makeGrid(HW, HH);
+  const { set, get, fillPoly, fillEll, strokeQuad, strokeSeg, addStickerOutline } = G;
+
+  // 1. Face & Jawline 3/4 Contour (fuller, rounder chin matching reference bobblehead!)
+  const facePoly = [
+    [21, 34], [29, 17], [47, 11], [67, 13], [79, 23], [84, 36],
+    [84, 46], [85, 58], [84, 70], [81, 82], [76, 92], [69, 98],
+    [61, 101], [52, 100], [42, 96], [33, 89], [26, 80], [21, 69],
+    [19, 57], [19, 44]
+  ];
+  fillPoly(facePoly, P.sk2);
+
+  // 2. Prominent Left Ear on viewer's left (y=48..70)
+  const earPoly = [
+    [21, 48], [15, 48], [11, 51], [10, 58], [11, 64], [14, 69], [19, 71], [23, 69], [23, 50]
+  ];
+  fillPoly(earPoly, P.sk2);
+
+  // 3. 16-bit Dithered Skin Shading (warm fair peach, front-right light, soft dithered left cheek)
+  const faceMask = new Uint8Array(HW * HH);
+  for (let i = 0; i < HW * HH; i++) if (G.g[i] !== 0) faceMask[i] = 1;
+
+  for (let y = 12; y < 103; y++) {
+    for (let x = 10; x < 87; x++) {
+      if (!faceMask[y * HW + x]) continue;
+      const dither = ((x + y) & 1) ? 0.042 : -0.042;
+      const dx = (x - 63) / 36;
+      const dy = (y - 47) / 44;
+      let lum = 0.80 - dx * dx * 0.40 - dy * dy * 0.22 + (x - 45) * 0.0085;
+      if (x < 45 && y > 56) lum -= (45 - x) * 0.010 + (y - 56) * 0.0035;
+      if (y > 90) lum -= (y - 90) * 0.028;
+      // Soft warm highlights on forehead, right cheekbone, left cheek, chin
+      const dFore = Math.hypot((x - 58) / 18, (y - 34) / 9);
+      if (dFore < 1) lum += (1 - dFore) * 0.20;
+      const dCheekR = Math.hypot((x - 76) / 9, (y - 68) / 10);
+      if (dCheekR < 1) lum += (1 - dCheekR) * 0.16;
+      const dCheekL = Math.hypot((x - 44) / 12, (y - 69) / 11);
+      if (dCheekL < 1) lum += (1 - dCheekL) * 0.11;
+      const dChin = Math.hypot((x - 62) / 9, (y - 93) / 5);
+      if (dChin < 1) lum += (1 - dChin) * 0.18;
+      // Gentle shadow under glasses lower rim
+      if (y >= 62 && y <= 65 && x >= 38 && x <= 83) lum -= 0.07;
+
+      const v = lum + dither;
+      let col = P.sk2;
+      if (v > 0.89) col = P.sk0;
+      else if (v > 0.73) col = P.sk1;
+      else if (v > 0.56) col = P.sk2;
+      else if (v > 0.41) col = P.sk3;
+      else if (v > 0.27) col = P.sk4;
+      else if (v > 0.15) col = P.sk5;
+      else col = P.sk6;
+      set(x, y, col);
+    }
+  }
+
+  // 4. Left Ear Interior Details
+  strokeQuad(12, 53, 12, 59, 16, 67, 1.0, P.sk1);
+  strokeQuad(13, 51, 18, 53, 19, 60, 0.8, P.sk4);
+  fillEll(17.5, 60.5, 3.3, 4.6, P.sk4);
+  fillEll(18.5, 61.5, 2.0, 2.8, P.sk5);
+  strokeQuad(16, 55, 15, 60, 18, 64, 0.6, P.sk6);
+  strokeQuad(21, 54, 21, 62, 20, 68, 0.55, P.sk5);
+
+  // 5. Delicate Forehead Expression Lines (subtle, youthful, exact reference)
+  strokeQuad(44, 34, 58, 31.8, 73, 32.8, 0.42, P.sk4);
+  strokeQuad(45, 33, 58, 30.8, 72, 31.8, 0.35, P.sk0);
+  strokeQuad(48, 38, 60, 36.2, 71, 36.8, 0.38, P.sk4);
+
+  // 6. FULL, THICK, WAVY GOLDEN-BLONDE HAIR (chunky swept locks, fuller crown, wavy bangs!)
+  const hairOuter = [
+    [16, 49], [13, 41], [12, 32], [14, 22], [19, 14], [27, 8],
+    [38, 5], [49, 4], [61, 5], [71, 9], [79, 15], [84, 23],
+    [86, 32], [85, 39], [83, 43],
+    // Wavy swept forehead hairline + left temple & sideburn
+    [81, 38], [80, 31], [77, 26], [72, 24],
+    [68, 27], [63, 23], [57, 27], [51, 23],
+    [45, 28], [39, 25], [33, 30], [29, 36],
+    [27, 43], [26, 50], [24, 56], [21, 54], [20, 48]
+  ];
+  const hairGrid = makeGrid(HW, HH);
+  hairGrid.fillPoly(hairOuter, P.hair2);
+  // Fuller organic wavy crown tufts
+  hairGrid.fillEll(33, 8.5, 7, 3.6, P.hair2);
+  hairGrid.fillEll(48, 6.8, 8.5, 3.8, P.hair2);
+  hairGrid.fillEll(64, 9.0, 7, 3.5, P.hair2);
+  // Chunky wavy fringe tufts curving down onto forehead (matches reference bangs!)
+  hairGrid.strokeQuad(31, 26, 36, 31, 42, 25, 2.5, P.hair2);
+  hairGrid.strokeQuad(43, 23, 48, 29, 55, 23, 2.5, P.hair2);
+  hairGrid.strokeQuad(56, 22, 62, 28, 68, 23, 2.3, P.hair2);
+  hairGrid.strokeQuad(69, 22, 75, 28, 80, 26, 2.0, P.hair2);
+
+  // Shade hair with sweeping curved flow (NOT flat horizontal stripes!) + 16-bit checkerboard dithering
+  for (let y = 3; y < 58; y++) {
+    for (let x = 11; x < 88; x++) {
+      if (hairGrid.get(x, y) === 0) continue;
+      const dither = ((x + y) & 1) ? 0.05 : -0.05;
+      // Curved hair-flow angle radiating from upper-right swirl toward left temple & forehead
+      const u = (x - 45) * 0.16 + Math.pow((y - 18) * 0.07, 2) * 2.2;
+      const vFlow = (y - 10) * 0.25 - Math.sin((x - 20) * 0.11) * 1.6;
+      const lockWave = Math.sin(vFlow * 1.35 + u * 0.65) * 0.20 + Math.cos(x * 0.22 + y * 0.18) * 0.09;
+      let lum = 0.64 + lockWave - Math.hypot((x - 48) / 44, (y - 13) / 30) * 0.30;
+      if (y < 14) lum += 0.15;
+      if (x < 26 && y > 26) lum -= 0.18; // dithered darker ochre on left temple
+      if (y > 47) lum -= 0.13;
+
+      const v = lum + dither;
+      let col = P.hair2;
+      if (v > 0.78) col = P.hair0;
+      else if (v > 0.56) col = P.hair1;
+      else if (v > 0.36) col = P.hair2;
+      else if (v > 0.18) col = P.hair3;
+      else if (v > 0.04) col = P.hair4;
+      else col = P.hair5;
+      set(x, y, col);
+    }
+  }
+
+  // Stylized curved golden-blonde lock contours & bright straw highlights (matching reference waves!)
+  const lockDark = [
+    [22, 19, 36, 12, 54, 11],
+    [26, 24, 43, 16, 65, 15],
+    [45, 9, 61, 10, 76, 18],
+    [17, 30, 24, 22, 36, 20],
+    [15, 38, 21, 31, 28, 28],
+    [17, 45, 22, 39, 27, 37],
+    [33, 29, 39, 25, 45, 28],
+    [47, 27, 53, 23, 59, 27],
+    [60, 26, 67, 23, 74, 27],
+  ];
+  for (const [x0, y0, cx0, cy0, x1, y1] of lockDark) strokeQuad(x0, y0, cx0, cy0, x1, y1, 0.55, P.hair4);
+
+  const lockLight = [
+    [27, 14, 42, 9, 57, 9.5],
+    [31, 20, 47, 14, 63, 14],
+    [36, 26, 44, 22, 51, 23],
+    [52, 24, 60, 21, 68, 22],
+    [20, 26, 25, 21, 32, 19],
+  ];
+  for (const [x0, y0, cx0, cy0, x1, y1] of lockLight) strokeQuad(x0, y0, cx0, cy0, x1, y1, 0.75, P.hair0);
+
+  // Soft hairline shadow on forehead + dark tip edges under bangs
+  strokeQuad(29, 32, 48, 27, 76, 27, 0.55, P.sk4);
+  strokeQuad(33, 30, 38, 29, 43, 27, 0.45, P.hair5);
+  strokeQuad(45, 28, 50, 28, 56, 26, 0.45, P.hair5);
+  strokeQuad(58, 27, 64, 27, 70, 26, 0.45, P.hair5);
+
+  // 7. Eyebrows (warm dirty-blonde arches)
+  strokeQuad(37, 43.0, 48, 39.8, 59, 41.8, 1.55, P.brow2);
+  strokeQuad(39, 42.0, 48, 39.2, 57, 41.0, 0.85, P.brow1);
+  strokeQuad(39, 43.8, 48, 41.2, 58, 42.6, 0.55, P.brow3);
+
+  strokeQuad(68, 40.8, 75, 38.8, 82, 40.8, 1.45, P.brow2);
+  strokeQuad(69, 40.0, 75, 38.4, 81, 40.0, 0.8, P.brow1);
+  strokeQuad(69, 41.6, 75, 40.0, 81, 41.6, 0.5, P.brow3);
+
+  // 8. Expressive, Rounder, Warm Human Eyes!
+  if (!blink) {
+    // Left eye (wider, rounder, bright white sclera, warm brown iris)
+    fillEll(50.5, 53.8, 7.6, 4.3, P.eyeW);
+    strokeQuad(43.2, 51.0, 50.5, 49.4, 57.8, 51.0, 0.65, P.eyeSh);
+    fillEll(51.8, 53.6, 3.9, 3.8, P.iris1);
+    fillEll(52.0, 53.6, 2.3, 2.3, P.iris2);
+    set(50, 51, P.outW); set(51, 51, P.outW); set(50, 52, P.outW);
+    strokeQuad(42.2, 52.2, 50.5, 48.8, 58.2, 51.6, 0.95, P.lash);
+    strokeQuad(44.5, 57.6, 50.8, 58.2, 56.8, 56.8, 0.45, P.sk5);
+
+    // Right eye (slightly narrower in 3/4 view, open & expressive)
+    fillEll(74.4, 52.5, 6.0, 4.0, P.eyeW);
+    strokeQuad(68.8, 50.0, 74.4, 48.6, 80.0, 50.0, 0.6, P.eyeSh);
+    fillEll(75.0, 52.4, 3.5, 3.5, P.iris1);
+    fillEll(75.2, 52.4, 2.1, 2.1, P.iris2);
+    set(73, 50, P.outW); set(74, 50, P.outW); set(73, 51, P.outW);
+    strokeQuad(68.2, 51.0, 74.4, 48.0, 80.4, 50.6, 0.95, P.lash);
+    strokeQuad(69.5, 56.2, 74.5, 56.6, 79.4, 55.4, 0.45, P.sk5);
+  } else {
+    fillEll(50.5, 53.6, 7.6, 3.8, P.sk3);
+    strokeQuad(42.8, 53.8, 50.5, 56.0, 57.8, 53.8, 0.85, P.lash);
+    fillEll(74.4, 52.5, 6.0, 3.5, P.sk3);
+    strokeQuad(68.5, 52.6, 74.4, 54.6, 80.0, 52.6, 0.85, P.lash);
+  }
+
+  // 9. ICONIC THICK BLACK WAYFARER GLASSES (classic trapezoid rims + clean specular glints!)
+  // Left temple arm across sideburn to top of left ear
+  strokeSeg(17, 50.0, 35, 50.0, 1.9, P.glK);
+  strokeSeg(18, 48.6, 34, 48.6, 0.5, P.glH);
+
+  const drawFrame = (x0, y0, x1, y1, topT, sideT, botT, tiltY) => {
+    // Top bar (bold wayfarer browline)
+    for (let x = x0; x <= x1; x++) {
+      const ty = Math.round(y0 + ((x - x0) / (x1 - x0)) * tiltY);
+      for (let t = 0; t < topT; t++) set(x, ty + t, t === 0 ? P.glH : P.glK);
+    }
+    // Bottom rim (gently tapered inward like classic wayfarers)
+    for (let x = x0 + 3; x <= x1 - 3; x++) {
+      const by = Math.round(y1 + ((x - x0) / (x1 - x0)) * tiltY);
+      for (let t = 0; t < botT; t++) set(x, by - t, P.glK);
+    }
+    // Left vertical rim (slight inward taper toward bottom)
+    for (let y = y0; y <= y1 - 1; y++) {
+      const inset = y > y1 - 6 ? (y > y1 - 3 ? 2 : 1) : 0;
+      for (let t = 0; t < sideT; t++) set(x0 + inset + t, y, P.glK);
+    }
+    // Right vertical rim
+    const y0r = Math.round(y0 + tiltY), y1r = Math.round(y1 + tiltY);
+    for (let y = y0r; y <= y1r - 1; y++) {
+      const inset = y > y1r - 6 ? (y > y1r - 3 ? 2 : 1) : 0;
+      for (let t = 0; t < sideT; t++) set(x1 - inset - t, y, P.glK);
+    }
+  };
+
+  // Left frame (x=34..63, y=45..64)
+  drawFrame(34, 45, 63, 64, 4, 3, 2, -1);
+  set(35, 46, P.glH); set(36, 46, P.glGlint2);
+  // Bold black nose bridge
+  strokeQuad(61, 48.0, 64.5, 47.0, 68, 46.5, 2.2, P.glK);
+  strokeQuad(62, 46.5, 64.5, 45.6, 67, 45.3, 0.5, P.glH);
+  // Right frame (x=66..89, y=44..62)
+  drawFrame(66, 44, 89, 62, 4, 3, 2, -1);
+  set(87, 44, P.glH); set(86, 44, P.glGlint2);
+
+  // Clean subtle glass reflections (subtle cool-grey on left inner bottom, crisp white-grey on right outer edge)
+  strokeSeg(58.5, 55, 56.5, 60.5, 0.6, P.glGlint2);
+  strokeSeg(83.5, 48.5, 81.5, 58, 0.9, P.glGlint2);
+  strokeSeg(84.0, 49.0, 82.5, 57, 0.45, P.glGlint1);
+
+  // 10. Natural 3/4 Nose (softly shaded peach bridge & rounded tip)
+  strokeQuad(62.5, 53, 65.5, 60, 68.0, 66.5, 1.5, P.sk0);
+  fillEll(67.6, 66.8, 3.2, 2.4, P.sk1);
+  set(68, 65, P.sk0); set(67, 65, P.sk0);
+  strokeQuad(66.0, 56, 70.0, 62, 70.8, 66.8, 0.55, P.sk4);
+  strokeQuad(60.5, 68.0, 65.0, 70.2, 69.8, 68.5, 0.9, P.sk4);
+  strokeQuad(62.0, 69.0, 64.0, 69.6, 66.0, 69.0, 0.55, P.sk6);
+
+  // 11. Warm, Confident Half-Smirk (wider, friendlier upward curve on viewer's right!)
+  strokeQuad(48.5, 74.5, 47.0, 77.2, 49.2, 80.0, 0.6, P.sk5); // left smile dimple
+  strokeQuad(51.0, 78.2, 63.0, 79.4, 75.5, 75.8, 1.1, P.sk3);
+  strokeQuad(53.0, 81.2, 63.5, 83.0, 73.0, 79.8, 1.7, P.lip1);
+  strokeQuad(57.5, 81.4, 63.5, 82.2, 69.0, 80.8, 0.9, P.sk1);
+  strokeQuad(50.2, 78.2, 63.0, 81.2, 76.2, 75.5, 0.78, P.mouthDk);
+  set(76, 74, P.sk5);
+  strokeQuad(58.0, 84.8, 63.8, 86.0, 69.5, 84.2, 0.85, P.sk4);
+
+  // 12. Crisp 1px Black Inner Outline + 2px Bright White Outer Sticker Outline
+  addStickerOutline(P.outK, P.outW, 2.25);
+
+  return G;
+}
+
+/* ------------------------------------------------------------------ *
+ *  HERO BODY (78x86 16-bit Pixel-Art Sprite, Matching Reference!)
+ * ------------------------------------------------------------------ */
+const BW = 78, BH = 86;
+let BODY_IDLE = null, BODY_GESTURE = null;
+
+function buildBodySprite(gesture) {
+  const G = makeGrid(BW, BH);
+  const { set, fillPoly, fillEll, strokeQuad, strokeSeg, addStickerOutline } = G;
+
+  // 1. Short Bobblehead Arms & Hands
+  const leftHandDy = gesture ? -3 : 0;
+  fillPoly([[19, 20], [26, 20], [26, 40 + leftHandDy], [20, 40 + leftHandDy]], P.sk2);
+  fillPoly([[19, 20], [21, 20], [21, 40 + leftHandDy], [20, 40 + leftHandDy]], P.sk3);
+  fillEll(23, 43 + leftHandDy, 3.8, 4.2, P.sk2);
+  fillEll(24.5, 42 + leftHandDy, 2.2, 2.5, P.sk1);
+  set(26, 42 + leftHandDy, P.sk4);
+
+  fillPoly([[52, 20], [58, 20], [57, 40], [52, 40]], P.sk3);
+  fillPoly([[52, 20], [55, 20], [55, 40], [52, 40]], P.sk2);
+  fillEll(54.5, 43, 3.6, 4.2, P.sk2);
+  fillEll(53.5, 42, 2.0, 2.4, P.sk1);
+  set(52, 42, P.sk4);
+
+  // 2. Tan / Khaki Cargo Pants (y=41..69)
+  fillPoly([[26, 41], [39, 41], [38, 69], [27, 69]], P.kh1);
+  fillPoly([[39, 41], [52, 41], [51, 69], [40, 69]], P.kh1);
+  fillPoly([[27, 42], [31, 42], [31, 68], [27, 68]], P.kh2);
+  fillPoly([[32, 43], [36, 43], [36, 67], [32, 67]], P.kh0);
+  fillPoly([[42, 43], [46, 43], [46, 67], [42, 67]], P.kh0);
+  fillPoly([[48, 42], [52, 42], [51, 68], [48, 68]], P.kh2);
+  strokeSeg(26, 42, 52, 42, 1.0, P.kh3);
+  strokeSeg(39, 43, 39, 54, 0.7, P.kh3);
+  strokeSeg(39, 55, 39, 69, 1.1, P.outK);
+  // Outer-thigh cargo pockets with flaps
+  fillPoly([[25, 48], [32, 48], [32, 58], [25, 58]], P.kh2);
+  strokeSeg(25, 48, 32, 48, 0.7, P.kh4);
+  strokeSeg(25, 51, 32, 51, 0.7, P.kh4);
+  strokeSeg(25, 58, 32, 58, 0.6, P.kh4);
+  strokeSeg(32, 48, 32, 58, 0.6, P.kh4);
+  fillPoly([[46, 48], [53, 48], [53, 58], [46, 58]], P.kh2);
+  strokeSeg(46, 48, 53, 48, 0.7, P.kh4);
+  strokeSeg(46, 51, 53, 51, 0.7, P.kh4);
+  strokeSeg(46, 58, 53, 58, 0.6, P.kh4);
+  strokeSeg(46, 48, 46, 58, 0.6, P.kh4);
+  strokeSeg(27, 68, 38, 68, 0.7, P.kh3);
+  strokeSeg(40, 68, 51, 68, 0.7, P.kh3);
+
+  // 3. Brown Casual Shoes (y=68..78)
+  fillEll(31.5, 73.5, 7.5, 4.5, P.sh1);
+  fillEll(30.5, 72.0, 5.2, 2.4, P.sh0);
+  strokeSeg(25, 76.5, 38, 76.5, 1.0, P.sh3);
+  strokeSeg(29, 71, 34, 71, 0.6, P.sh2);
+  fillEll(46.5, 73.5, 7.5, 4.5, P.sh1);
+  fillEll(47.5, 72.0, 5.2, 2.4, P.sh0);
+  strokeSeg(40, 76.5, 53, 76.5, 1.0, P.sh3);
+  strokeSeg(44, 71, 49, 71, 0.6, P.sh2);
+
+  // 4. Crisp White Crew-Neck T-Shirt
+  fillPoly([[25, 8], [53, 8], [54, 42], [24, 42]], P.tee0);
+  fillPoly([[26, 8], [16, 15], [14, 24], [25, 25]], P.tee0);
+  fillPoly([[52, 8], [62, 15], [64, 24], [53, 25]], P.tee0);
+  fillPoly([[24, 9], [28, 9], [28, 41], [24, 41]], P.tee1);
+  fillPoly([[50, 9], [54, 9], [54, 41], [50, 41]], P.tee1);
+  fillPoly([[52, 10], [54, 10], [54, 41], [52, 41]], P.tee2);
+  strokeSeg(24, 41, 54, 41, 0.9, P.tee2);
+  strokeSeg(25, 16, 25, 25, 0.85, P.tee3);
+  strokeSeg(53, 16, 53, 25, 0.85, P.tee3);
+  strokeSeg(15, 24, 25, 24, 0.8, P.tee2);
+  strokeSeg(53, 24, 63, 24, 0.8, P.tee2);
+  strokeQuad(31, 8, 39, 13, 47, 8, 1.3, P.tee2);
+  strokeQuad(32, 7.5, 39, 11.5, 46, 7.5, 0.9, P.outK);
+  fillEll(39, 8, 6.2, 2.5, P.sp3);
+
+  // 5. Smooth U-Curved Gold/Tan Chain Necklace
+  strokeQuad(31.5, 9.5, 39, 26.5, 46.5, 9.5, 1.35, P.ch3);
+  strokeQuad(31.5, 9.5, 39, 26.0, 46.5, 9.5, 0.75, P.ch1);
+  for (let i = 1; i <= 7; i++) {
+    const t = i / 8, it = 1 - t;
+    const gx = Math.round(it * it * 31.5 + 2 * it * t * 39 + t * t * 46.5);
+    const gy = Math.round(it * it * 9.5 + 2 * it * t * 26 + t * t * 9.5);
+    set(gx, gy, P.ch0);
+  }
+
+  // 6. Crisp 1px Black Inner Outline + 2px Bright White Outer Sticker Outline
+  addStickerOutline(P.outK, P.outW, 2.25);
+
+  return G;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Nearest-Neighbor Sprite Blitters (zero blur, crisp 16-bit pixels!)
+ * ------------------------------------------------------------------ */
+function blitGrid(G, dx, dy, scale) {
+  dx = Math.round(dx); dy = Math.round(dy);
+  const w = G.w, h = G.h, g = G.g;
+  if (scale === 1) {
+    for (let y = 0; y < h; y++) {
+      const yy = dy + y; if (yy < 0 || yy >= H) continue;
+      for (let x = 0; x < w; x++) {
+        const c = g[y * w + x]; if (c === 0) continue;
+        const xx = dx + x; if (xx < 0 || xx >= W) continue;
+        const i = (yy * W + xx) << 2;
+        data[i] = (c >> 16) & 255; data[i + 1] = (c >> 8) & 255; data[i + 2] = c & 255; data[i + 3] = 255;
+      }
+    }
+    return;
+  }
+  const dw = Math.round(w * scale), dh = Math.round(h * scale);
+  const inv = 1 / scale;
+  for (let y = 0; y < dh; y++) {
+    const yy = dy + y; if (yy < 0 || yy >= H) continue;
+    const sy = Math.min(h - 1, (y * inv) | 0);
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.min(w - 1, (x * inv) | 0);
+      const c = g[sy * w + sx]; if (c === 0) continue;
+      const xx = dx + x; if (xx < 0 || xx >= W) continue;
+      const i = (yy * W + xx) << 2;
+      data[i] = (c >> 16) & 255; data[i + 1] = (c >> 8) & 255; data[i + 2] = c & 255; data[i + 3] = 255;
+    }
+  }
+}
+
+function drawHeadRotated(G, pivx, pivy, ang, scale) {
+  const cos = Math.cos(-ang), sin = Math.sin(-ang);
+  const w = G.w, h = G.h, g = G.g;
+  const invS = 1 / scale;
+  const maxR = Math.ceil(Math.hypot(w, h) * scale * 0.65);
+  const x0 = Math.max(0, Math.floor(pivx - maxR));
+  const x1 = Math.min(W - 1, Math.ceil(pivx + maxR));
+  const y0 = Math.max(0, Math.floor(pivy - maxR * 1.45));
+  const y1 = Math.min(H - 1, Math.ceil(pivy + maxR * 0.35));
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y - pivy) * invS;
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x - pivx) * invS;
+      const sx = Math.round(PIVX + dx * cos - dy * sin);
+      const sy = Math.round(PIVY + dx * sin + dy * cos);
+      if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+      const c = g[sy * w + sx];
+      if (c === 0) continue;
+      const i = (y * W + x) << 2;
+      data[i] = (c >> 16) & 255; data[i + 1] = (c >> 8) & 255; data[i + 2] = c & 255; data[i + 3] = 255;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Coiled Metallic Silver Spring Neck (dynamic flexing!)
+ * ------------------------------------------------------------------ */
+function drawSpring(bx, by, tx, ty, scale) {
+  const coils = 4;
+  const rx = Math.max(6, Math.round(9.2 * scale));
+  const ry = Math.max(2, Math.round(2.6 * scale));
+  const pts = [];
+  for (let i = 0; i < coils; i++) {
+    const u = (i + 0.5) / coils;
+    pts.push([
+      Math.round(lerp(bx, tx, u) + Math.sin(u * Math.PI) * (tx - bx) * 0.18),
+      Math.round(lerp(by, ty, u))
+    ]);
+  }
+  // Pass 1: White outer sticker glow behind entire spring
+  for (const [cx, cy] of pts) fillEllipse(cx, cy, rx + 3, ry + 2, P.outW);
+  // Pass 2: Chunky black coil outlines & metallic silver-grey spirals (no white stripes between coils!)
+  for (const [cx, cy] of pts) {
+    fillEllipse(cx, cy, rx + 1, ry + 1, P.outK);
+    fillEllipse(cx, cy, rx, ry, P.sp3);
+    hline(cx - rx + 1, cx + rx - 1, cy - 1, P.sp2);
+    hline(cx - rx + 2, cx + Math.round(rx * 0.45), cy - Math.max(1, ry - 1), P.sp1);
+    hline(cx - Math.round(rx * 0.55), cx + Math.round(rx * 0.1), cy - Math.max(1, ry - 1), P.sp0);
+    // Crisp dark shadow groove at bottom of each coil
+    hline(cx - rx + 2, cx + rx - 2, cy + ry - 1, P.sp4);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  16-Bit Pixel Font & Card Suits
+ * ------------------------------------------------------------------ */
+const SUIT = {
+  s: ["..#..", ".###.", "#####", ".#.#.", "..#.."],
+  h: [".#.#.", "#####", "#####", ".###.", "..#.."],
+  d: ["..#..", ".###.", "#####", ".###.", "..#.."],
+  c: ["..#..", ".###.", "##.##", "#####", "..#.."],
+};
+const GLYPH = {
+  A: [".#.", "#.#", "###", "#.#", "#.#"], '2': ["##.", "..#", ".#.", "#..", "###"], '3': ["##.", "..#", ".#.", "..#", "##."],
+  '4': ["#.#", "#.#", "###", "..#", "..#"], '5': ["###", "#..", "##.", "..#", "##."], '6': [".##", "#..", "###", "#.#", "###"],
+  '7': ["###", "..#", ".#.", ".#.", ".#."], '8': ["###", "#.#", "###", "#.#", "###"], '9': ["###", "#.#", "###", "..#", "##."],
+  '0': ["###", "#.#", "#.#", "#.#", "###"], '1': [".#.", "##.", ".#.", ".#.", "###"],
+  J: ["..#", "..#", "..#", "#.#", ".#."], Q: [".#.", "#.#", "#.#", ".#.", "..#"], K: ["#.#", "#.#", "##.", "#.#", "#.#"],
+  B: ["##.", "#.#", "##.", "#.#", "##."], L: ["#..", "#..", "#..", "#..", "###"], C: [".##", "#..", "#..", "#..", ".##"],
+  P: ["##.", "#.#", "##.", "#..", "#.."], Y: ["#.#", "#.#", ".#.", ".#.", ".#."], S: [".##", "#..", ".#.", "..#", "##."],
+  T: ["###", ".#.", ".#.", ".#.", ".#."], O: [".#.", "#.#", "#.#", "#.#", ".#."],
+  ' ': ["...", "...", "...", "...", "..."],
+};
+function drawGlyph(ch, x, y, col) {
+  const g = GLYPH[ch]; if (!g) return;
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j][i] === '#') px(x + i, y + j, col);
+}
+function drawText(str, x, y, col) {
+  for (let i = 0; i < str.length; i++) drawGlyph(str[i], x + i * 4, y, col);
+}
+function drawPat(pat, x, y, col) {
+  for (let j = 0; j < pat.length; j++) for (let i = 0; i < pat[j].length; i++) if (pat[j][i] === '#') px(x + i, y + j, col);
+}
+
+/* ------------------------------------------------------------------ *
+ *  16-Bit Playing Cards & Glossy Chip Stacks
+ * ------------------------------------------------------------------ */
+const DECK = [
+  [{ r: 'K', s: 'h' }, { r: '8', s: 's' }, { r: 'A', s: 's' }, { r: '9', s: 'd' }, { r: '7', s: 'c' }, { r: 'Q', s: 'h' }],
+  [{ r: 'A', s: 'd' }, { r: '6', s: 'c' }, { r: '10', s: 's' }, { r: 'K', s: 'c' }, { r: '5', s: 'h' }, { r: 'J', s: 'd' }],
+  [{ r: 'Q', s: 's' }, { r: '7', s: 'h' }, { r: '9', s: 'c' }, { r: '8', s: 'd' }, { r: 'A', s: 'h' }, { r: '4', s: 's' }],
+  [{ r: '10', s: 'd' }, { r: '9', s: 's' }, { r: '7', s: 'd' }, { r: 'K', s: 's' }, { r: '6', s: 'h' }, { r: '3', s: 'c' }],
+];
+
+function drawCard(x, y, card, faceUp, o) {
+  o = o || {};
+  const w = o.w || 16, h = o.h || 22;
+  x = Math.round(x); y = Math.round(y);
+  const a = o.alpha;
+  // crisp drop shadow
+  if (!o.noShadow) {
+    rect(x + 2, y + h, w - 1, 2, '#000000', 0.24);
+    rect(x + w, y + 2, 2, h - 1, '#000000', 0.18);
+  }
+  rect(x, y, w, h, P.cardO, a);
+  if (!faceUp) {
+    rect(x + 1, y + 1, w - 2, h - 2, P.cardBk, a);
+    rect(x + 2, y + 2, w - 4, h - 4, P.cardBk3, a !== undefined ? a * 0.45 : 0.45);
+    rect(x + 3, y + 3, w - 6, h - 6, P.cardBk, a);
+    for (let j = 3; j < h - 3; j++) for (let i = 3; i < w - 3; i++) {
+      if (((i + j) & 1) === 0) px(x + i, y + j, P.cardBk2, a);
+    }
+    return;
+  }
+  rect(x + 1, y + 1, w - 2, h - 2, P.card, a);
+  hline(x + 1, x + w - 2, y + h - 2, P.cardS, a);
+  vline(x + w - 2, y + 1, y + h - 2, P.cardS, a);
+  const red = card.s === 'h' || card.s === 'd';
+  const col = red ? P.red : P.black;
+  const rk = card.r;
+  if (rk === '10') { drawGlyph('1', x + 2, y + 2, col); drawGlyph('0', x + 6, y + 2, col); }
+  else drawGlyph(rk, x + 3, y + 2, col);
+  drawPat(SUIT[card.s], x + Math.floor((w - 5) / 2), y + Math.floor(h * 0.48), col);
+}
+
+const CHIP_COLS = [
+  ['chipR', 'chipR2', 'chipR0'],
+  ['chipB', 'chipB2', 'chipB0'],
+  ['chipG', 'chipG2', 'chipG0'],
+  ['chipK', 'chipK2', 'chipK0'],
+];
+function chipStack(x, y, n, ci, small) {
+  const [a, b, hi] = CHIP_COLS[ci % CHIP_COLS.length];
+  const hw = small ? 3 : 5;
+  x = Math.round(x); y = Math.round(y);
+  // table shadow
+  fillEllipse(x + 1, y + 2, hw + 1, small ? 1 : 2, '#000000', 0.25);
+  for (let k = 0; k < n; k++) {
+    const yy = y - k * (small ? 2 : 3);
+    hline(x - hw, x + hw, yy, P[b]);
+    hline(x - hw, x + hw, yy - 1, P[a]);
+    px(x - hw + 1, yy - 1, P.chipW);
+    px(x + hw - 1, yy - 1, P.chipW);
+    if (!small) px(x, yy - 1, P.chipW);
+  }
+  // top face
+  const ty = y - (n - 1) * (small ? 2 : 3) - 2;
+  fillEllipse(x, ty, hw, small ? 1 : 2, P[a]);
+  hline(x - hw + 2, x + hw - 2, ty - (small ? 0 : 1), P[hi]);
+  px(x, ty, P.chipW);
+  px(x - hw + 1, ty, P.chipW);
+  px(x + hw - 1, ty, P.chipW);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Responsive 16-Bit Layout
+ * ------------------------------------------------------------------ */
+let LAY = null;
+function computeLayout() {
+  const portrait = H / W > 1.15;
+  const wallTop = portrait ? Math.round(H * 0.11) : Math.round(H * 0.10);
+  const yhz = portrait ? Math.round(H * 0.26) : Math.round(H * 0.30);
+  const yb = portrait ? Math.round(H * 0.43) : Math.round(H * 0.46);
+  LAY = { portrait, wallTop, yhz, yb };
+}
+
+/* ------------------------------------------------------------------ *
+ *  16-Bit Well-Lit Casino Background (Coffered Ceiling, Pillars, Carpet)
+ * ------------------------------------------------------------------ */
+function drawBackground(t) {
+  const { portrait, wallTop, yhz } = LAY;
+
+  // Coffered mahogany ceiling
+  rect(0, 0, W, wallTop, P.ceil1);
+  const cofW = 36, cofH = 10;
+  for (let y = 2; y < wallTop - 3; y += cofH) {
+    for (let x = (CX % cofW) - cofW; x < W + cofW; x += cofW) {
+      rect(x + 2, y, cofW - 4, cofH - 3, P.ceil4);
+      rect(x + 4, y + 1, cofW - 8, cofH - 5, P.ceil2);
+      rect(x + 5, y + 2, cofW - 10, Math.max(1, cofH - 7), P.ceil3);
+      hline(x + 4, x + cofW - 5, y + 1, P.ceil5, 0.5);
+    }
+  }
+  // Ornate gold crown molding
+  hline(0, W - 1, wallTop - 2, P.trim3);
+  hline(0, W - 1, wallTop - 1, P.trim2);
+  hline(0, W - 1, wallTop, P.trim1);
+  hline(0, W - 1, wallTop + 1, P.trim4);
+  hline(0, W - 1, wallTop + 2, P.trim2);
+
+  // Warm paneled back wall
+  rect(0, wallTop + 3, W, yhz - wallTop - 3, P.wall1);
+  for (let y = wallTop + 3; y < yhz; y++) {
+    if ((y & 3) === 0) hline(0, W - 1, y, P.wall2, 0.35);
+  }
+  const pilStep = portrait ? 64 : 76;
+  const pilW = portrait ? 12 : 14;
+  const panels = [];
+  for (let pxc = (CX % pilStep) - pilStep; pxc < W + pilStep; pxc += pilStep) panels.push(pxc);
+
+  // Recessed wood panels with gold diamond inlay
+  for (const pc of panels) {
+    const x0 = pc + pilW + 5, x1 = pc + pilStep - 6;
+    if (x1 - x0 < 14) continue;
+    const y0 = wallTop + 8, y1 = yhz - 9;
+    rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, P.pn5);
+    rect(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, P.pn3);
+    rect(x0 + 3, y0 + 3, x1 - x0 - 5, y1 - y0 - 5, P.pn1);
+    hline(x0 + 3, x1 - 3, y0 + 3, P.pn4);
+    vline(x0 + 3, y0 + 3, y1 - 3, P.pn4);
+    hline(x0 + 3, x1 - 3, y1 - 3, P.pn2);
+    vline(x1 - 3, y0 + 3, y1 - 3, P.pn2);
+    // Gold diamond medallion
+    const mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
+    const r = Math.min(7, ((y1 - y0) >> 1) - 4);
+    for (let d = 0; d <= r; d++) {
+      px(mx - d, my - r + d, P.trim2); px(mx + d, my - r + d, P.trim2);
+      px(mx - d, my + r - d, P.trim2); px(mx + d, my + r - d, P.trim2);
+    }
+    fillEllipse(mx, my, 2, 2, P.trim1);
+    px(mx, my, P.trim4);
+  }
+
+  // Fluted cream marble pillars + warm glowing sconces
+  const shimmer = 0.5 + 0.5 * Math.sin(t * 2.1);
+  for (const pc of panels) {
+    const x0 = pc, x1 = pc + pilW - 1;
+    rect(x0, wallTop + 3, pilW, yhz - wallTop - 3, P.cream2);
+    rect(x0 + 1, wallTop + 3, pilW - 3, yhz - wallTop - 3, P.cream1);
+    vline(x0 + 2, wallTop + 6, yhz - 6, P.cream4);
+    vline(x0 + 5, wallTop + 6, yhz - 6, P.cream2);
+    vline(x0 + 8, wallTop + 6, yhz - 6, P.cream2);
+    vline(x1 - 1, wallTop + 3, yhz - 3, P.cream3);
+    vline(x1, wallTop + 3, yhz - 3, P.trim3);
+    // Capital & base
+    rect(x0 - 2, wallTop + 3, pilW + 4, 3, P.trim1);
+    hline(x0 - 2, x1 + 2, wallTop + 6, P.trim2);
+    rect(x0 - 2, yhz - 5, pilW + 4, 3, P.trim2);
+    hline(x0 - 2, x1 + 2, yhz - 5, P.trim1);
+    // Warm wall sconce
+    const sx = x0 + (pilW >> 1), sy = ((wallTop + yhz) >> 1) - 2;
+    lightPool(sx, sy - 2, 16, 14, 0.14 + shimmer * 0.03);
+    rect(sx - 1, sy + 2, 3, 4, P.br2);
+    px(sx, sy + 6, P.br3);
+    rect(sx - 2, sy - 3, 5, 5, P.glow2);
+    rect(sx - 1, sy - 4, 3, 4, P.glow1);
+    px(sx, sy - 2, '#ffffff');
+  }
+
+  // Wainscot baseboard
+  rect(0, yhz - 3, W, 3, P.wood1);
+  hline(0, W - 1, yhz - 3, P.trim2);
+  hline(0, W - 1, yhz, P.wood3);
+
+  // Plush crimson-and-gold casino carpet with perspective lattice
+  for (let y = yhz + 1; y < H; y++) {
+    const d = (y - yhz) / Math.max(1, H - yhz);
+    const base = d < 0.22 ? P.c2 : d < 0.68 ? P.c1 : P.c3;
+    hline(0, W - 1, y, base);
+  }
+  const vp = yhz - 10;
+  const slopeStep = portrait ? 0.14 : 0.17;
+  const slopes = [];
+  for (let s = -3.4; s <= 3.4; s += slopeStep) slopes.push(s);
+  for (let y = yhz + 1; y < H; y++) {
+    const dy = y - vp;
+    for (let i = 0; i < slopes.length; i++) {
+      const x = Math.round(CX + slopes[i] * dy);
+      const major = (i % 3) === 0;
+      px(x, y, major ? P.g2 : P.c4);
+      if (major && y - yhz > 40) px(x + 1, y, P.g4, 0.65);
+    }
+  }
+  let yy = yhz + 3, gap = 3.2, band = 0;
+  while (yy < H + 6) {
+    const y = Math.round(yy);
+    const major = (band % 3) === 0;
+    hline(0, W - 1, y, major ? P.g2 : P.c4, major ? 0.85 : 0.5);
+    if (major) {
+      const dy = y - vp;
+      for (let i = 0; i < slopes.length; i += 3) {
+        const x = Math.round(CX + slopes[i] * dy);
+        if (x >= 0 && x < W) {
+          px(x, y, P.g3);
+          px(x - 1, y, P.g1); px(x + 1, y, P.g1);
+          px(x, y - 1, P.g1); px(x, y + 1, P.g1);
+        }
+      }
+    }
+    yy += gap;
+    gap *= 1.19;
+    band++;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Warm Chandeliers & Pendant Lamps (Well-Lit Casino Ceiling)
+ * ------------------------------------------------------------------ */
+function drawLights(t) {
+  const { portrait, wallTop } = LAY;
+  const sh = 0.5 + 0.5 * Math.sin(t * 1.6);
+  // Central grand brass chandelier
+  const chX = CX, chY = Math.max(12, wallTop - 4);
+  lightPool(chX, chY + 4, portrait ? 75 : 110, 40, 0.18 + sh * 0.03);
+  vline(chX, 0, chY - 5, P.br2);
+  vline(chX - 1, 0, chY - 5, P.br1);
+  // Tiers
+  rect(chX - 16, chY - 2, 33, 2, P.br2);
+  hline(chX - 16, chX + 16, chY - 3, P.br1);
+  rect(chX - 10, chY + 2, 21, 2, P.br2);
+  hline(chX - 10, chX + 10, chY + 1, P.br1);
+  for (const ox of [-15, -8, 0, 8, 15]) {
+    rect(chX + ox - 1, chY - 6, 3, 4, P.glow2);
+    px(chX + ox, chY - 7, P.glow1);
+    px(chX + ox, chY - 5, '#ffffff');
+  }
+  for (const ox of [-9, 0, 9]) {
+    rect(chX + ox - 1, chY, 3, 3, P.glow1);
+    px(chX + ox, chY + 1, '#ffffff');
+  }
+  // Flanking warm pendant lights
+  const pStep = portrait ? 74 : 96;
+  for (const sgn of [-1, 1]) {
+    for (let k = 1; k <= 2; k++) {
+      const lx = CX + sgn * k * pStep;
+      if (lx < 10 || lx > W - 10) continue;
+      const ly = Math.max(9, wallTop - 8);
+      lightPool(lx, ly + 2, 46, 26, 0.14 + sh * 0.02);
+      vline(lx, 0, ly - 3, P.br2);
+      rect(lx - 7, ly - 2, 15, 3, P.br1);
+      hline(lx - 6, lx + 6, ly + 1, P.br2);
+      rect(lx - 5, ly + 1, 11, 3, P.glow2);
+      rect(lx - 3, ly + 1, 7, 2, P.glow1);
+      hline(lx - 2, lx + 2, ly + 1, '#ffffff');
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Endless Blackjack-Table-After-Blackjack-Table Casino Floor
+ * ------------------------------------------------------------------ */
+function drawStool(x, y, s) {
+  x = Math.round(x); y = Math.round(y);
+  if (s <= 1) {
+    vline(x, y, y + 4, P.chrome2);
+    hline(x - 2, x + 2, y + 4, P.chrome3);
+    rect(x - 2, y - 2, 5, 2, P.stool1);
+    hline(x - 1, x + 1, y - 2, P.stool3);
+  } else {
+    vline(x, y, y + 8, P.chrome2);
+    vline(x - 1, y, y + 8, P.chrome1);
+    hline(x - 4, x + 4, y + 8, P.chrome3);
+    hline(x - 3, x + 3, y + 7, P.chrome2);
+    fillEllipse(x, y - 1, 5, 2, P.stool2);
+    fillEllipse(x, y - 2, 5, 2, P.stool1);
+    hline(x - 3, x + 2, y - 3, P.stool3);
+  }
+}
+
+const PATRON_SHIRTS = ['#3b5e8a', '#8e3a50', '#3a7652', '#7a6298', '#c88c42', '#e8e4dc', '#2c3442'];
+const PATRON_HAIR = ['#382214', '#d8b25a', '#1a120e', '#8c5a30', '#b8b8be'];
+function drawPatron(x, y, s, shirt, hair) {
+  x = Math.round(x); y = Math.round(y);
+  if (s <= 1) {
+    rect(x - 2, y - 6, 5, 4, shirt);
+    rect(x - 1, y - 9, 3, 3, hair);
+  } else {
+    rect(x - 4, y - 10, 9, 7, shirt);
+    hline(x - 3, x + 3, y - 10, '#ffffff', 0.18);
+    rect(x - 3, y - 16, 7, 6, P.skin2);
+    rect(x - 3, y - 17, 7, 4, hair);
+  }
+}
+
+function drawSmallBjTable(cx, cy, rx, ry, legH) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  const rail = Math.max(2, Math.round(rx * 0.14));
+  const outRx = rx + rail, outRy = ry + rail;
+  // Shadow
+  ellipseRows(cx, cy + legH + 2, outRx + 2, outRy + 1, (yy, a, b, dy) => {
+    if (dy >= 0) hline(a, b, yy, '#000000', 0.22);
+  });
+  // Pedestal base
+  rect(cx - Math.max(2, Math.round(rx * 0.3)), cy + Math.round(ry * 0.5), Math.max(4, Math.round(rx * 0.6)), legH + Math.round(ry * 0.4), P.rail5);
+  // Outer mahogany rail (semi-oval blackjack shape!)
+  ellipseRows(cx, cy, outRx, outRy, (yy, a, b, dy) => {
+    if (dy < 0) return;
+    hline(a, b, yy, P.rail3);
+    if (dy < 2) hline(a, b, yy, P.rail1);
+    else if (dy > outRy - 2) hline(a, b, yy, P.rail4);
+  });
+  // Flat dealer top rail
+  rect(cx - outRx, cy - Math.max(1, rail >> 1), outRx * 2 + 1, Math.max(2, rail), P.rail2);
+  hline(cx - outRx, cx + outRx, cy - Math.max(1, rail >> 1), P.rail1);
+  // Emerald felt surface
+  ellipseRows(cx, cy, rx, ry, (yy, a, b, dy) => {
+    if (dy < 0) return;
+    hline(a, b, yy, dy < ry * 0.55 ? P.felt2 : P.felt3);
+  });
+  hline(cx - rx, cx + rx, cy, P.felt1);
+  // Subtle betting arc & chip tray
+  if (rx >= 14) {
+    const trW = Math.round(rx * 0.48);
+    rect(cx - (trW >> 1), cy, trW, 3, P.rail5);
+    hline(cx - (trW >> 1) + 1, cx + (trW >> 1) - 1, cy + 1, P.chipR);
+    hline(cx - (trW >> 1) + 4, cx + (trW >> 1) - 4, cy + 1, P.chipB);
+    // Betting spots
+    for (const f of [-0.52, 0, 0.52]) {
+      const bx = Math.round(cx + rx * f), by = Math.round(cy + ry * 0.58);
+      hline(bx - 1, bx + 1, by, P.line2, 0.7);
+    }
+  }
+}
+
+function drawBackgroundTables(t) {
+  const { portrait, yhz, yb } = LAY;
+  const rows = portrait
+    ? [{ f: 0.08, s: 1 }, { f: 0.25, s: 1 }, { f: 0.48, s: 2 }, { f: 0.76, s: 2 }]
+    : [{ f: 0.08, s: 1 }, { f: 0.27, s: 1 }, { f: 0.52, s: 2 }, { f: 0.80, s: 2 }];
+  const span = Math.max(24, yb - yhz);
+
+  rows.forEach((row, ri) => {
+    const y = Math.round(yhz + row.f * span);
+    const depth = (y - yhz) / span;
+    const rx = Math.round(lerp(10, portrait ? 30 : 34, depth) + (row.s === 2 ? 4 : 0));
+    const ry = Math.max(4, Math.round(rx * 0.44));
+    const spacing = Math.round(rx * 2.95 + 12);
+    const offset = (ri & 1) ? (spacing >> 1) : 0;
+
+    for (let x = CX - spacing * 5 + offset; x < W + spacing * 2; x += spacing) {
+      if (x < -rx * 2 || x > W + rx * 2) continue;
+      // Stools & seated patrons around player arc
+      const ns = rx >= 24 ? 5 : rx >= 15 ? 3 : 2;
+      for (let i = 0; i < ns; i++) {
+        const th = Math.PI * (0.18 + 0.64 * (ns === 1 ? 0.5 : i / (ns - 1)));
+        const sx = Math.round(x - Math.cos(th) * (rx + 6));
+        const sy = Math.round(y + Math.sin(th) * (ry + 5) + 4);
+        drawStool(sx, sy, row.s);
+        const seed = Math.abs(Math.round(x) * 7 + i * 13 + ri * 31);
+        if (hash(seed) > 0.36) {
+          drawPatron(
+            sx, sy + 1, row.s,
+            PATRON_SHIRTS[Math.floor(hash(seed + 1) * PATRON_SHIRTS.length)],
+            PATRON_HAIR[Math.floor(hash(seed + 2) * PATRON_HAIR.length)]
+          );
+        }
+      }
+      drawSmallBjTable(x, y - ry - 2, rx, ry, Math.max(2, Math.round(ry * 0.35)));
+      // Dealer behind each background blackjack table
+      if (rx >= 12) {
+        const dx = Math.round(x), dy = y - ry - 3;
+        if (rx >= 24) {
+          rect(dx - 3, dy - 15, 7, 5, '#3a2416');
+          rect(dx - 3, dy - 12, 7, 3, P.skin2);
+          rect(dx - 5, dy - 9, 11, 7, P.vest1);
+          rect(dx - 4, dy - 9, 9, 2, P.shirt1);
+          px(dx, dy - 8, P.vest3);
+        } else {
+          rect(dx - 2, dy - 10, 5, 3, '#3a2416');
+          rect(dx - 3, dy - 7, 7, 5, P.vest1);
+          px(dx, dy - 7, P.shirt1);
+        }
+      }
+      // Subtle distant card deal & chip gleam
+      if (rx >= 16) {
+        rect(Math.round(x - rx * 0.3), y - ry + 2, 3, 4, P.card);
+        rect(Math.round(x + rx * 0.25), y - ry + 3, 3, 4, P.card);
+        rect(Math.round(x + rx * 0.56), y - ry, 3, 4, P.cardBk);
+        const ph = (t * 0.35 + hash(Math.round(x) + ri * 17) * 6) % 6;
+        if (ph < 0.28) {
+          const gx = Math.round(x - rx * 0.4), gy = y - 1;
+          px(gx, gy, '#ffffff'); px(gx - 1, gy, P.glow1, 0.7); px(gx + 1, gy, P.glow1, 0.7);
+        }
+        const ph2 = (t * 0.22 + hash(Math.round(x) * 3 + ri) * 9) % 9;
+        if (ph2 < 1.2) {
+          const k = ph2 / 1.2;
+          rect(Math.round(x + 3), Math.round(y - ry - 1 + k * ry * 0.8), 3, 3, P.card);
+        }
+      }
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ *  Hero Blackjack Table (16-Bit Centerpiece!)
+ * ------------------------------------------------------------------ */
+function heroGeom() {
+  const { portrait, yb } = LAY;
+  const rx = portrait ? Math.round(W * 0.42) : Math.round(Math.min(W * 0.23, 110));
+  const ry = portrait ? Math.round(rx * 0.56) : Math.round(rx * 0.46);
+  return { x: CX, y: yb, rx, ry, rail: portrait ? 9 : 8 };
+}
+
+function drawHeroTable(G) {
+  const { x, y, rx, ry, rail } = G;
+  const outRx = rx + rail, outRy = ry + rail;
+  const side = 10;
+
+  // Floor shadow
+  ellipseRows(x, y + side + 4, outRx + 8, outRy + 5, (yy, a, b, dy) => {
+    if (dy > -outRy * 0.15) hline(a, b, yy, '#000000', 0.24);
+  });
+  // Pedestal base
+  rect(x - Math.round(rx * 0.34), y + Math.round(ry * 0.55), Math.round(rx * 0.68), side + Math.round(ry * 0.45), P.rail5);
+  // Table side mahogany thickness
+  ellipseRows(x, y, outRx, outRy, (yy, a, b, dy) => {
+    if (dy < 0) return;
+    for (let s = 1; s <= side; s++) {
+      if (yy + s < H) hline(a, b, yy + s, s < side - 2 ? P.rail4 : P.rail5);
+    }
+  });
+  // Outer padded mahogany rail
+  ellipseRows(x, y, outRx, outRy, (yy, a, b, dy) => {
+    if (dy < 0) return;
+    hline(a, b, yy, P.rail2);
+    if (dy > outRy - 4) hline(a, b, yy, P.rail3);
+  });
+  // Flat dealer top rail
+  rect(x - outRx, y - rail, outRx * 2 + 1, rail + 2, P.rail2);
+  hline(x - outRx, x + outRx, y - rail, P.rail0);
+  hline(x - outRx, x + outRx, y - rail + 1, P.rail1);
+  hline(x - outRx, x + outRx, y + 1, P.rail4);
+
+  // Rich 16-bit emerald felt surface with subtle weave
+  ellipseRows(x, y, rx, ry, (yy, a, b, dy) => {
+    if (dy < 0) return;
+    const base = dy < ry * 0.45 ? P.felt1 : dy < ry * 0.8 ? P.felt2 : P.felt3;
+    hline(a, b, yy, base);
+  });
+  // Subtle gold inner rim trim
+  ellipseRows(x, y, rx - 3, ry - 3, (yy, a, b, dy) => {
+    if (dy < 4) return;
+    px(a, yy, P.feltGold, 0.55); px(b, yy, P.feltGold, 0.55);
+    if (dy > ry - 6) hline(a, b, yy, P.feltGold, 0.45);
+  });
+  // Insurance arc
+  ellipseRows(x, y, Math.round(rx * 0.72), Math.round(ry * 0.65), (yy, a, b, dy) => {
+    if (dy < 6) return;
+    px(a, yy, P.line2, 0.65); px(b, yy, P.line2, 0.65);
+    if (dy >= Math.round(ry * 0.65) - 1) hline(a, b, yy, P.line2, 0.65);
+  });
+  // Felt text: "BLACKJACK"
+  const lbl = 'BLACKJACK PAYS 3 TO 2';
+  const tw = lbl.length * 4 - 1;
+  if (rx * 1.45 > tw) drawText(lbl, x - (tw >> 1), y + Math.round(ry * 0.34), P.feltGold);
+  else drawText('BLACKJACK', x - 18, y + Math.round(ry * 0.34), P.feltGold);
+
+  // Betting circles along player arc
+  for (const ang of [-0.92, -0.46, 0, 0.46, 0.92]) {
+    const bx = Math.round(x + Math.sin(ang) * rx * 0.78);
+    const by = Math.round(y + Math.cos(ang) * ry * 0.76);
+    fillEllipse(bx, by, 6, 3, P.felt4);
+    fillEllipse(bx, by, 5, 2, P.felt2);
+    px(bx - 5, by, P.feltGold); px(bx + 5, by, P.feltGold);
+  }
+
+  // Dealer chip tray (centered on top edge)
+  const trW = Math.round(rx * 0.54), trH = 9;
+  const tx0 = x - (trW >> 1), ty0 = y - rail + 1;
+  rect(tx0 - 1, ty0 - 1, trW + 2, trH + 2, P.rail5);
+  rect(tx0, ty0, trW, trH, P.rail4);
+  const cols = [P.chipK, P.chipG, P.chipB, P.chipR, P.chipR, P.chipB, P.chipG, P.chipK];
+  const slotW = Math.max(4, Math.floor((trW - 4) / cols.length));
+  for (let i = 0; i < cols.length; i++) {
+    const sx = tx0 + 2 + i * slotW;
+    if (sx + slotW - 1 >= tx0 + trW - 1) break;
+    rect(sx, ty0 + 1, slotW - 1, trH - 2, cols[i]);
+    hline(sx, sx + slotW - 2, ty0 + 2, P.chipW, 0.5);
+    hline(sx, sx + slotW - 2, ty0 + 5, P.chipW, 0.5);
+  }
+
+  // Card shoe (right side) & discard holder (left side)
+  const shX = x + Math.round(rx * 0.58), shY = y - 2;
+  rect(shX, shY, 13, 9, P.rail5);
+  rect(shX + 1, shY + 1, 11, 7, P.cardBk);
+  hline(shX + 2, shX + 10, shY + 2, P.cardBk3);
+  const disX = x - Math.round(rx * 0.68), disY = y - 1;
+  rect(disX, disY, 10, 11, P.rail5);
+  rect(disX + 1, disY + 1, 8, 9, P.cardBk2);
+}
+
+/* ------------------------------------------------------------------ *
+ *  16-Bit Hero Dealer (Behind Hero Table)
+ * ------------------------------------------------------------------ */
+function drawDealer(t, G, handTarget) {
+  const cx = G.x, by = G.y - G.rail;
+  const breathe = Math.round(Math.sin(t * 1.4) * 0.7);
+  const top = by - 36 + breathe;
+
+  // Shoulders & crisp white dealer shirt
+  rect(cx - 15, top + 16, 31, 20, P.shirt1);
+  rect(cx - 15, top + 16, 4, 20, P.shirt2);
+  rect(cx + 11, top + 16, 4, 20, P.shirt2);
+  // Black dealer vest
+  rect(cx - 10, top + 17, 21, 19, P.vest1);
+  rect(cx - 9, top + 17, 3, 19, P.vest2);
+  // V-neck white shirt & bowtie
+  fillPolyBuf(cx - 5, top + 17, cx + 5, top + 17, cx, top + 26, P.shirt1);
+  rect(cx - 3, top + 18, 7, 3, P.vest3);
+  px(cx, top + 19, P.vest2);
+  // Arms & hands
+  const hx = handTarget ? Math.round(lerp(cx + 14, handTarget.x, 0.35)) : cx + 14;
+  const hy = handTarget ? Math.round(lerp(by - 2, handTarget.y, 0.25)) : by - 2;
+  rect(cx - 18, top + 20, 5, 14, P.shirt2);
+  rect(cx - 18, top + 32, 5, 5, P.skin1);
+  line(cx + 13, top + 21, hx, hy, P.shirt1);
+  line(cx + 14, top + 21, hx + 1, hy, P.shirt2);
+  rect(hx - 2, hy - 2, 5, 5, P.skin1);
+  // Neck & head
+  rect(cx - 3, top + 12, 7, 5, P.skin2);
+  rect(cx - 7, top + 2, 15, 12, P.skin1);
+  rect(cx - 7, top + 11, 15, 3, P.skin2);
+  // Neatly combed dark hair
+  rect(cx - 8, top - 1, 17, 5, '#3b2416');
+  rect(cx - 8, top + 2, 2, 5, '#3b2416');
+  rect(cx + 7, top + 2, 2, 5, '#3b2416');
+  hline(cx - 5, cx + 4, top, '#5a3a24');
+  // Eyes & polite smile
+  px(cx - 3, top + 7, P.black); px(cx + 3, top + 7, P.black);
+  hline(cx - 2, cx + 2, top + 11, P.skin3);
+}
+
+function fillPolyBuf(x0, y0, x1, y1, x2, y2, col) {
+  const minY = Math.min(y0, y1, y2), maxY = Math.max(y0, y1, y2);
+  for (let y = minY; y <= maxY; y++) {
+    const t = (y - y0) / Math.max(1, y2 - y0);
+    const a = Math.round(lerp(x0, x2, t)), b = Math.round(lerp(x1, x2, t));
+    hline(a, b, y, col);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Hero Barstool + Seated Bobblehead Body
+ * ------------------------------------------------------------------ */
+function drawHeroBodyAndStool(t, G, gesture) {
+  const portrait = LAY.portrait;
+  const cx = G.x;
+  const breathe = Math.round(Math.sin(t * 1.35 + 0.5) * 0.6);
+
+  // Body scale: crisp 1:1 on desktop, ~1.12 on mobile portrait
+  const bodyScale = portrait ? 1.15 : 1.0;
+  const headScale = portrait ? 1.15 : 0.88;
+
+  // Vertical placement:
+  // Desktop (480x270): head & white tee + gold chain + upper cargo pants cleanly framed above bottom edge
+  // Mobile (270x584): full seated bobblehead on casino barstool with brown shoes & crimson carpet visible below!
+  let bodyTop, stoolFootY;
+  if (portrait) {
+    bodyTop = Math.round(G.y + G.ry + 40);
+    stoolFootY = bodyTop + Math.round(BH * bodyScale) + 36;
+  } else {
+    bodyTop = Math.round(H * 0.72);
+    stoolFootY = H + 28;
+  }
+
+  const top = bodyTop + breathe;
+  const bw = Math.round(BW * bodyScale);
+  const bh = Math.round(BH * bodyScale);
+
+  // Barstool behind body (fully visible on mobile portrait!)
+  const seatY = top + Math.round(52 * bodyScale);
+  if (stoolFootY > seatY + 8) {
+    const srx = Math.round(28 * bodyScale);
+    // Floor shadow on carpet
+    fillEllipse(cx, stoolFootY + 3, Math.round(30 * bodyScale), 4, '#000000', 0.35);
+    // Chrome center post & splayed legs
+    rect(cx - 3, seatY + 4, 6, stoolFootY - seatY - 4, P.chrome2);
+    vline(cx - 2, seatY + 4, stoolFootY, P.chrome1);
+    line(cx - 2, seatY + 14, cx - Math.round(20 * bodyScale), stoolFootY, P.chrome2);
+    line(cx + 2, seatY + 14, cx + Math.round(20 * bodyScale), stoolFootY, P.chrome2);
+    // Footrest ring
+    const ringY = top + Math.round(76 * bodyScale);
+    fillEllipse(cx, ringY, Math.round(24 * bodyScale), 4, P.chrome3);
+    fillEllipse(cx, ringY - 1, Math.round(24 * bodyScale), 3, P.chrome2);
+    hline(cx - Math.round(18 * bodyScale), cx + Math.round(10 * bodyScale), ringY - 3, P.chrome1);
+    // Stool cushion peeking beside cargo pants
+    fillEllipse(cx, seatY + 2, srx, 7, P.stool2);
+    fillEllipse(cx, seatY, srx - 1, 6, P.stool1);
+    fillEllipse(cx, seatY - 1, srx - 4, 4, P.stool3);
+    hline(cx - srx + 7, cx - 4, seatY - 4, P.stool4);
+  }
+
+  // Blit the 16-bit Bobblehead Body Sprite (white tee, gold chain, cargo pants, brown shoes, white sticker outline!)
+  blitGrid(gesture ? BODY_GESTURE : BODY_IDLE, cx - (bw >> 1), top, bodyScale);
+
+  return {
+    cx,
+    neckBaseY: top + Math.round(7 * bodyScale),
+    headScale,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Calm Screensaver Blackjack Deal Timeline
+ * ------------------------------------------------------------------ */
+const TL = {
+  deal1: 0.6, deal2: 1.9, deal3: 3.2, deal4: 4.5,
+  gesture: 6.2, hit: 7.6,
+  reveal: 10.0, dealerHit: 11.8,
+  pauseEnd: 14.6, sweepEnd: 16.2, gap: 17.2,
+};
+
+function cardAnimState(t) {
+  const cyc = t % TL.gap;
+  const hi = ((Math.floor(t / TL.gap) % DECK.length) + DECK.length) % DECK.length;
+  return { cyc, hi };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Damped Spring Bobble Physics (ONLY interaction: tapping head!)
+ * ------------------------------------------------------------------ */
+const bob = { a: 0, va: 0, x: 0, vx: 0, y: 0, vy: 0, taps: 0, lastTap: -10 };
+function bobStep(dt) {
+  const ka = 98, ca = 3.4;
+  const kx = 125, cx = 4.8, ky = 155, cy = 5.6;
+  const n = Math.max(1, Math.ceil(dt / 0.004));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    bob.va += (-ka * bob.a - ca * bob.va) * h; bob.a += bob.va * h;
+    bob.vx += (-kx * bob.x - cx * bob.vx) * h; bob.x += bob.vx * h;
+    bob.vy += (-ky * bob.y - cy * bob.vy) * h; bob.y += bob.vy * h;
+  }
+  bob.a = clamp(bob.a, -0.44, 0.44);
+  bob.x = clamp(bob.x, -8, 8);
+  bob.y = clamp(bob.y, -6, 6);
+  if (Math.abs(bob.a) < 0.0006 && Math.abs(bob.va) < 0.003 && Math.abs(bob.y) < 0.02 && Math.abs(bob.x) < 0.02) {
+    bob.a = 0; bob.va = 0; bob.x = 0; bob.y = 0; bob.vx = 0; bob.vy = 0;
+  }
+}
+
+function bobTap(side) {
+  const dir = side < 0 ? -1 : 1;
+  bob.va += dir * 4.6;
+  bob.va = clamp(bob.va, -9.5, 9.5);
+  bob.vy += 34;
+  bob.vx += dir * 14;
+  bob.taps++;
+  bob.lastTap = performance.now() / 1000;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Main Frame Render
+ * ------------------------------------------------------------------ */
+let heroHeadInfo = { x: 0, y: 0, r: 40, pivx: 0, pivy: 0 };
+
+function render(t) {
+  // Opaque clear
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+
+  drawBackground(t);
+  lightPool(CX, Math.round(LAY.yhz + (LAY.yb - LAY.yhz) * 0.55), Math.round(W * 0.25), Math.round((LAY.yb - LAY.yhz) * 0.4), 0.20);
+  drawBackgroundTables(t);
+  drawLights(t);
+
+  const G = heroGeom();
+  // Neighbouring hero-row blackjack tables (left & right)
+  {
+    const gap = Math.round(G.rx * 2.48);
+    for (const sgn of [-1, 1]) {
+      const nx = CX + sgn * gap;
+      const rx2 = Math.round(G.rx * 0.78), ry2 = Math.round(G.ry * 0.78);
+      for (let i = 0; i < 4; i++) {
+        const th = Math.PI * (0.2 + 0.6 * i / 3);
+        const sx = Math.round(nx - Math.cos(th) * (rx2 + 9));
+        const sy = Math.round(G.y + Math.sin(th) * (ry2 + 8) + 6);
+        if (Math.abs(sx - CX) < G.rx + 18) continue;
+        drawStool(sx, sy, 2);
+        const seed = Math.abs(nx) + i * 5 + 3;
+        if (hash(seed) > 0.32) {
+          drawPatron(sx, sy + 1, 2, PATRON_SHIRTS[Math.floor(hash(seed + 4) * PATRON_SHIRTS.length)], PATRON_HAIR[Math.floor(hash(seed + 2) * PATRON_HAIR.length)]);
+        }
+      }
+      drawSmallBjTable(nx, G.y - ry2, rx2, ry2, 6);
+      // Neighbour dealer
+      const dy = G.y - ry2 - 2;
+      rect(nx - 3, dy - 16, 7, 5, '#3a2416');
+      rect(nx - 3, dy - 12, 7, 3, P.skin2);
+      rect(nx - 5, dy - 9, 11, 8, P.vest1);
+      rect(nx - 4, dy - 9, 9, 2, P.shirt1);
+    }
+  }
+
+  // Hero flanking stools
+  for (const sgn of [-1, 1]) {
+    drawStool(Math.round(CX + sgn * G.rx * 0.98), Math.round(G.y + G.ry * 0.64 + 8), 2);
+  }
+
+  // Animation state
+  const { cyc, hi } = cardAnimState(t);
+  const deck = DECK[hi];
+  const portrait = LAY.portrait;
+  const cw = portrait ? 16 : 15, ch = portrait ? 22 : 20;
+
+  // Card landing spots positioned cleanly on the open felt left & right of the bobblehead
+  const shoeX = G.x + Math.round(G.rx * 0.56);
+  const shoeY = G.y - 1;
+  const pSpotX = G.x - Math.round(G.rx * 0.68);
+  const pSpotY = G.y + Math.round(G.ry * 0.34);
+  const dSpotX = G.x + Math.round(G.rx * 0.34);
+  const dSpotY = G.y + Math.round(G.ry * 0.16);
+
+  const cards = [];
+  let dealerTarget = null;
+  const addCard = (startT, idx, toX, toY, faceUp, flipT) => {
+    if (cyc < startT) return;
+    const dur = 0.62;
+    const u = smooth((cyc - startT) / dur);
+    let x = lerp(shoeX, toX, u), y = lerp(shoeY, toY, u);
+    if (u < 1) dealerTarget = { x, y };
+    let up = faceUp;
+    if (flipT !== undefined && cyc >= flipT) up = true;
+    if (cyc >= TL.pauseEnd && cyc < TL.sweepEnd) {
+      const su = smooth((cyc - TL.pauseEnd) / (TL.sweepEnd - TL.pauseEnd));
+      x = lerp(toX, G.x - Math.round(G.rx * 0.65), su);
+      y = lerp(toY, G.y + 1, su);
+      dealerTarget = { x, y };
+    } else if (cyc >= TL.sweepEnd) return;
+    cards.push({ x, y, card: deck[idx], faceUp: up });
+  };
+
+  addCard(TL.deal1, 0, pSpotX, pSpotY, true);
+  addCard(TL.deal2, 1, dSpotX, dSpotY, true);
+  addCard(TL.deal3, 2, pSpotX + 10, pSpotY + 3, true);
+  addCard(TL.deal4, 3, dSpotX + 10, dSpotY + 2, false, TL.reveal);
+  addCard(TL.hit, 4, pSpotX + 20, pSpotY + 6, true);
+  addCard(TL.dealerHit, 5, dSpotX + 20, dSpotY + 4, true);
+
+  // Draw Dealer, Hero Table, Chips, Cards
+  drawDealer(t, G, dealerTarget);
+  drawHeroTable(G);
+
+  // Glossy chip stacks on hero felt
+  chipStack(G.x - Math.round(G.rx * 0.42), G.y + Math.round(G.ry * 0.66), 5, 1, false);
+  chipStack(G.x - Math.round(G.rx * 0.30), G.y + Math.round(G.ry * 0.72), 3, 0, false);
+  chipStack(G.x + Math.round(G.rx * 0.38), G.y + Math.round(G.ry * 0.68), 6, 0, false);
+  chipStack(G.x + Math.round(G.rx * 0.50), G.y + Math.round(G.ry * 0.63), 4, 1, false);
+  chipStack(G.x + Math.round(G.rx * 0.44), G.y + Math.round(G.ry * 0.76), 3, 2, false);
+
+  for (const c of cards) drawCard(c.x, c.y, c.card, c.faceUp, { w: cw, h: ch });
+
+  // Draw Hero Bobblehead Body + Coiled Spring Neck + Bobbling Head!
+  const gesture = cyc >= TL.gesture && cyc < TL.gesture + 0.9;
+  const B = drawHeroBodyAndStool(t, G, gesture);
+  const hs = B.headScale;
+  const baseX = B.cx;
+  const baseY = B.neckBaseY + 2;
+  const springLen = Math.round(13 * hs);
+  const idleSway = Math.sin(t * 0.95) * 0.011;
+  const pivx = baseX + bob.x * hs * 0.7 + Math.sin(bob.a) * springLen * 0.9;
+  const pivy = baseY - springLen + bob.y * hs * 0.55 + (1 - Math.cos(bob.a)) * springLen * 0.6;
+
+  drawSpring(baseX, baseY + 1, pivx, pivy - 1, hs);
+
+  const blinkT = (t * 0.29) % 3.8;
+  const blink = blinkT < 0.13;
+  const ang = bob.a + idleSway;
+  drawHeadRotated(blink ? HEAD_BLINK : HEAD_BASE, pivx, pivy, ang, hs);
+
+  // Generous head tap hit region
+  const headCx = pivx + Math.sin(ang) * (PIVY - HH * 0.46) * hs;
+  const headCy = pivy - Math.cos(ang) * (PIVY - HH * 0.46) * hs;
+  heroHeadInfo = { x: headCx, y: headCy, r: Math.max(HW, HH) * 0.46 * hs, pivx, pivy };
+
+  // Present pixel buffer cleanly
+  bctx.putImageData(img, 0, 0);
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(buf, 0, 0);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Responsive Resize (True 16-Bit Resolution, Zero Stretch)
+ * ------------------------------------------------------------------ */
+function resize() {
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+  const portrait = vh / vw > 1.15;
+  let w, h;
+  if (portrait) {
+    w = 270;
+    h = Math.max(360, Math.round(w * (vh / vw)));
+  } else {
+    h = 270;
+    w = Math.max(360, Math.min(640, Math.round(h * (vw / vh))));
+  }
+  S = vw / w;
+  setBuf(w, h);
+  cv.width = w; cv.height = h;
+  cv.style.width = vw + 'px';
+  cv.style.height = vh + 'px';
+  cv.style.left = '0px';
+  cv.style.top = '0px';
+  computeLayout();
+}
+window.addEventListener('resize', resize);
+
+/* ------------------------------------------------------------------ *
+ *  Input: ONLY tapping/clicking the guy's head makes it bobble
+ * ------------------------------------------------------------------ */
+function toLogical(e) {
+  const r = cv.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
+}
+function onHead(lx, ly) {
+  const dx = lx - heroHeadInfo.x, dy = ly - heroHeadInfo.y;
+  return dx * dx + dy * dy <= heroHeadInfo.r * heroHeadInfo.r;
+}
+let lastPointerDown = -1;
+window.addEventListener('pointerdown', (e) => {
+  const [lx, ly] = toLogical(e);
+  lastPointerDown = performance.now();
+  if (onHead(lx, ly)) {
+    const side = lx - heroHeadInfo.pivx;
+    bobTap(Math.abs(side) < 2 ? (bob.taps % 2 ? 1 : -1) : side);
+  }
+}, { passive: true });
+window.addEventListener('click', (e) => {
+  if (performance.now() - lastPointerDown < 800) return;
+  const [lx, ly] = toLogical(e);
+  if (onHead(lx, ly)) bobTap(lx - heroHeadInfo.pivx);
+});
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
+  const [lx, ly] = toLogical(e);
+  cv.style.cursor = onHead(lx, ly) ? 'pointer' : 'default';
+});
+document.addEventListener('dblclick', (e) => e.preventDefault());
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+/* ------------------------------------------------------------------ *
+ *  Main Loop
+ * ------------------------------------------------------------------ */
+let last = performance.now();
+const t0 = last;
+function frame(now) {
+  let dt = (now - last) / 1000; last = now;
+  if (dt > 0.1) dt = 0.1;
+  bobStep(dt);
+  render((now - t0) / 1000);
+  requestAnimationFrame(frame);
+}
+
+HEAD_BASE = buildHeadSprite(false);
+HEAD_BLINK = buildHeadSprite(true);
+BODY_IDLE = buildBodySprite(false);
+BODY_GESTURE = buildBodySprite(true);
+resize();
+requestAnimationFrame(frame);
+
+window.__scene = {
+  head: () => ({ ...heroHeadInfo, W, H, rect: cv.getBoundingClientRect().toJSON() }),
+  bob: () => ({ a: bob.a, x: bob.x, y: bob.y, va: bob.va, taps: bob.taps }),
+};
+})();
+</script>
+</body>
+</html>
